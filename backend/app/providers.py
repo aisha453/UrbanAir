@@ -234,7 +234,7 @@ async def fetch_batched_air_quality(
         if len(locations) == len(unique_keys):
             return {
                 key: _parse_open_meteo_location(loc, key[0], key[1], past_days)
-                for key, loc in zip(unique_keys, locations)
+                for key, loc in zip(unique_keys, locations, strict=True)
             }
     except _NETWORK_ERRORS as exc:
         logger.warning("Open-Meteo batched air fallback (%d pts): %s", len(unique_keys), exc)

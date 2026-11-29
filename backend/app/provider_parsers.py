@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from math import atan2, cos, radians, sin, sqrt
+from typing import Literal
 
 from .schemas import (
     GuidanceStep,
@@ -66,7 +67,7 @@ class PointAirMetrics:
     avg_no2_past_n_days: float
 
 
-def _inversion_risk(blh_m: float) -> str:
+def _inversion_risk(blh_m: float) -> Literal["high", "moderate", "low"]:
     if blh_m < 300:
         return "high"
     if blh_m < 650:
@@ -312,8 +313,10 @@ def _parse_open_meteo_location(obj: dict, lat: float, lon: float, past_days: int
     pm10_slice = (hourly.get("pm10") or [])[start_idx:cutoff_idx]
     no2_slice = (hourly.get("nitrogen_dioxide") or [])[start_idx:cutoff_idx]
 
-    cur_aqi = float(current.get("us_aqi") if current.get("us_aqi") is not None else (_mean_valid(aqi_slice[-3:]) or 95.0))
-    cur_pm25 = float(current.get("pm2_5") if current.get("pm2_5") is not None else (_mean_valid(pm25_slice[-3:]) or 35.0))
+    raw_aqi = current.get("us_aqi")
+    raw_pm25 = current.get("pm2_5")
+    cur_aqi = float(raw_aqi) if raw_aqi is not None else (_mean_valid(aqi_slice[-3:]) or 95.0)
+    cur_pm25 = float(raw_pm25) if raw_pm25 is not None else (_mean_valid(pm25_slice[-3:]) or 35.0)
 
     return PointAirMetrics(
         lat=lat,

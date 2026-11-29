@@ -120,9 +120,12 @@ def trip_summary(
     return get_weekly_summary(user.uid, days=days)
 
 
-@app.get("/api/places/autocomplete", response_model=list[PlaceSuggestion])
+@app.get(
+    "/api/places/autocomplete",
+    response_model=list[PlaceSuggestion],
+    dependencies=[Depends(get_current_user)],
+)
 async def places_autocomplete(
-    user: CurrentUser,
     q: str = Query(min_length=2, max_length=120),
 ) -> list[PlaceSuggestion]:
     return await autocomplete_places(q)

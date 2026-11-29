@@ -162,85 +162,163 @@ def _format_time(hour: int, minute: int) -> str:
     return f"{hour:02d}:{minute:02d}"
 
 
-def build_routine_cards(
+def _pct_cut(baseline: float, value: float) -> float:
+    if baseline <= 0:
+        return 0.0
+    return round(((baseline - value) / baseline) * 100.0, 1)
+
+
+def _pick_shifted_point(
     constraints: ParsedConstraints,
     hourly_curve: list[HourlyPoint],
-) -> list[RoutineCard]:
-    members = constraints.members or [HouseholdMember(name="Commuter", age_group="adult")]
+    dep_point: HourlyPoint,
+) -> HourlyPoint:
+    if not constraints.flexible_second_leg:
+        return dep_point
     dep_h = constraints.departure_hour
-    dep_m = constraints.departure_minute
-    dep_point = hourly_curve[dep_h]
+    shifted = _best_shift_hour(hourly_curve, dep_h, max_shift_hours=2)
+    if shifted.hour == dep_h:
+        next_h = min(23, dep_h + 1)
+        if hourly_curve[next_h].pm25_ug_m3 < dep_point.pm25_ug_m3:
+            return hourly_curve[next_h]
+    return shifted
 
-    has_knee_constraint = any(m.knee_pain or m.max_walk_m < constraints.metro_walk_m for m in members)
-    has_vulnerable = any(m.asthma or m.age_group in ("child", "elderly") for m in members)
-    metro_walk_km = round(constraints.metro_walk_m / 1000.0, 2)
 
-    # 1. Baseline: typical rushed routine (fresh-air car if available, else open auto-rickshaw)
-    baseline_mode: TransportMode = "car_ac_fresh" if constraints.has_car else "open_auto"
-    baseline_legs = [
+def _build_baseline_card(
+    constraints: ParsedConstraints,
+    members: list[HouseholdMember],
+    leg2_members: list[HouseholdMember],
+    dep_point: HourlyPoint,
+) -> RoutineCard:
+    dep_time = _format_time(constraints.departure_hour, constraints.departure_minute)
+    mode: TransportMode = "car_ac_fresh" if constraints.has_car else "open_auto"
+    legs = [
         compute_leg_dose(
             label="Leg 1: Morning Drop / First Leg",
-            mode=baseline_mode,
+            mode=mode,
             distance_km=constraints.first_leg_km,
             hour_point=dep_point,
             members=members,
         )
     ]
     if constraints.second_leg_km > 0:
-        leg2_members = [m for m in members if m.age_group == "adult"] or members[:1]
-        baseline_legs.append(
+        legs.append(
             compute_leg_dose(
                 label="Leg 2: Onward Office Commute",
-                mode=baseline_mode,
+                mode=mode,
                 distance_km=constraints.second_leg_km,
                 hour_point=dep_point,
                 members=leg2_members,
             )
         )
-    b_dur, b_by_member, b_total, b_co2, b_pm25 = _sum_legs(baseline_legs, members)
+    dur, by_member, total, co2, pm25 = _sum_legs(legs, members)
+    has_vulnerable = any(m.asthma or m.age_group in ("child", "elderly") for m in members)
+    tags = ["Baseline"]
+    if mode == "open_auto" and has_vulnerable:
+        tags.append("High kerbside spike")
+    if dep_point.inversion_risk == "high":
+        tags.append("Peak morning inversion")
+    return RoutineCard(
+        id="baseline",
+        title="Current Routine (Baseline)",
+        summary=f"{mode.replace('_', ' ').title()} at {dep_time}",
+        departure_time=dep_time,
+        total_duration_min=dur,
+        total_dose_ug=total,
+        dose_by_member=by_member,
+        dose_reduction_pct=0.0,
+        tailpipe_co2_g=co2,
+        tailpipe_pm25_g=pm25,
+        co2_avoided_g=0.0,
+        pm25_avoided_g=0.0,
+        legs=legs,
+        tags=tags,
+    )
 
-    # 2. Low-Dose Swap: AC recirculate (or N95 in auto) + shift flexible leg after inversion lift
-    shifted_point = _best_shift_hour(hourly_curve, dep_h, max_shift_hours=2) if constraints.flexible_second_leg else dep_point
-    shift_min_label = dep_m
-    if shifted_point.hour == dep_h and constraints.flexible_second_leg:
-        # Even within the same hour, a +25m shift reduces idling; if next hour improves, pick next hour
-        next_h = min(23, dep_h + 1)
-        if hourly_curve[next_h].pm25_ug_m3 < dep_point.pm25_ug_m3:
-            shifted_point = hourly_curve[next_h]
 
-    low_dose_mode: TransportMode = "car_ac_recirculate" if constraints.has_car else "open_auto"
-    low_dose_mask: MaskType = "none" if constraints.has_car else "n95"
-    low_dose_legs = [
+def _build_low_dose_card(
+    constraints: ParsedConstraints,
+    members: list[HouseholdMember],
+    leg2_members: list[HouseholdMember],
+    dep_point: HourlyPoint,
+    shifted_point: HourlyPoint,
+    baseline: RoutineCard,
+) -> RoutineCard:
+    dep_h, dep_m = constraints.departure_hour, constraints.departure_minute
+    dep_time = _format_time(dep_h, dep_m)
+    mode: TransportMode = "car_ac_recirculate" if constraints.has_car else "open_auto"
+    mask: MaskType = "none" if constraints.has_car else "n95"
+    legs = [
         compute_leg_dose(
             label="Leg 1: Protected Cabin / Drop",
-            mode=low_dose_mode,
-            mask=low_dose_mask,
+            mode=mode,
+            mask=mask,
             distance_km=constraints.first_leg_km,
             hour_point=dep_point,
             members=members,
         )
     ]
     if constraints.second_leg_km > 0:
-        leg2_members = [m for m in members if m.age_group == "adult"] or members[:1]
-        low_dose_legs.append(
+        shift_label = _format_time(shifted_point.hour, dep_m)
+        legs.append(
             compute_leg_dose(
-                label=f"Leg 2: Shifted Departure ({_format_time(shifted_point.hour, shift_min_label)})",
-                mode=low_dose_mode,
-                mask=low_dose_mask,
+                label=f"Leg 2: Shifted Departure ({shift_label})",
+                mode=mode,
+                mask=mask,
                 distance_km=constraints.second_leg_km,
                 hour_point=shifted_point,
                 members=leg2_members,
             )
         )
-    ld_dur, ld_by_member, ld_total, ld_co2, ld_pm25 = _sum_legs(low_dose_legs, members)
+    dur, by_member, total, co2, pm25 = _sum_legs(legs, members)
+    tags = ["Lowest effort swap", "AC Recirculate" if constraints.has_car else "N95 Protected"]
+    if shifted_point.hour > dep_h:
+        tags.append(f"Shift +{shifted_point.hour - dep_h}h")
+    summary = (
+        "Switch car AC to Recirculate + shift flexible leg"
+        if constraints.has_car
+        else "N95 seal + shift flexible leg past inversion peak"
+    )
+    return RoutineCard(
+        id="low_dose_swap",
+        title="Low-Dose Routine Swap",
+        summary=summary,
+        departure_time=dep_time,
+        total_duration_min=dur,
+        total_dose_ug=total,
+        dose_by_member=by_member,
+        dose_reduction_pct=_pct_cut(baseline.total_dose_ug, total),
+        tailpipe_co2_g=co2,
+        tailpipe_pm25_g=pm25,
+        co2_avoided_g=max(0.0, round(baseline.tailpipe_co2_g - co2, 1)),
+        pm25_avoided_g=max(0.0, round(baseline.tailpipe_pm25_g - pm25, 3)),
+        legs=legs,
+        tags=tags,
+    )
 
-    # 3. Low-Emission Community Swap: Metro + short feeder/masked walk respecting knee pain
-    feeder_mode: TransportMode = "car_ac_recirculate" if (has_knee_constraint and constraints.has_car) else ("open_auto" if has_knee_constraint else "walk")
+
+def _build_low_emission_card(
+    constraints: ParsedConstraints,
+    members: list[HouseholdMember],
+    leg2_members: list[HouseholdMember],
+    dep_point: HourlyPoint,
+    shifted_point: HourlyPoint,
+    baseline: RoutineCard,
+) -> RoutineCard:
+    dep_time = _format_time(constraints.departure_hour, constraints.departure_minute)
+    has_knee = any(m.knee_pain or m.max_walk_m < constraints.metro_walk_m for m in members)
+    metro_walk_km = round(constraints.metro_walk_m / 1000.0, 2)
+    feeder_mode: TransportMode = (
+        "car_ac_recirculate"
+        if (has_knee and constraints.has_car)
+        else ("open_auto" if has_knee else "walk")
+    )
     feeder_mask: MaskType = "n95" if feeder_mode in ("walk", "open_auto") else "none"
     metro_dist = max(1.0, round(constraints.first_leg_km - metro_walk_km, 2))
-    low_em_legs = [
+    access_tag = " (No Long Walk)" if has_knee else " (N95 Walk)"
+    legs = [
         compute_leg_dose(
-            label="Leg 1a: Station Access" + (" (No Long Walk)" if has_knee_constraint else " (N95 Walk)"),
+            label=f"Leg 1a: Station Access{access_tag}",
             mode=feeder_mode,
             mask=feeder_mask,
             distance_km=max(0.3, metro_walk_km),
@@ -257,8 +335,7 @@ def build_routine_cards(
         ),
     ]
     if constraints.second_leg_km > 0:
-        leg2_members = [m for m in members if m.age_group == "adult"] or members[:1]
-        low_em_legs.extend(
+        legs.extend(
             [
                 compute_leg_dose(
                     label="Leg 2a: Metro to Office",
@@ -278,88 +355,46 @@ def build_routine_cards(
                 ),
             ]
         )
-    le_dur, le_by_member, le_total, le_co2, le_pm25 = _sum_legs(low_em_legs, members)
+    dur, by_member, total, co2, pm25 = _sum_legs(legs, members)
+    tags = ["Cleanest community option", "Metro", "Knee-safe access" if has_knee else "N95 last-mile"]
+    summary = (
+        "Short sheltered drop to Metro + N95 last-mile"
+        if has_knee
+        else "N95 walk + AC Metro to cut both dose & tailpipe emissions"
+    )
+    return RoutineCard(
+        id="low_emission_swap",
+        title="Metro + Clean Community Swap",
+        summary=summary,
+        departure_time=dep_time,
+        total_duration_min=dur,
+        total_dose_ug=total,
+        dose_by_member=by_member,
+        dose_reduction_pct=_pct_cut(baseline.total_dose_ug, total),
+        tailpipe_co2_g=co2,
+        tailpipe_pm25_g=pm25,
+        co2_avoided_g=max(0.0, round(baseline.tailpipe_co2_g - co2, 1)),
+        pm25_avoided_g=max(0.0, round(baseline.tailpipe_pm25_g - pm25, 3)),
+        legs=legs,
+        tags=tags,
+    )
 
-    def _pct_cut(val: float) -> float:
-        if b_total <= 0:
-            return 0.0
-        return round(((b_total - val) / b_total) * 100.0, 1)
 
-    baseline_tags = ["Baseline"]
-    if baseline_mode == "open_auto" and has_vulnerable:
-        baseline_tags.append("High kerbside spike")
-    if dep_point.inversion_risk == "high":
-        baseline_tags.append("Peak morning inversion")
+def build_routine_cards(
+    constraints: ParsedConstraints,
+    hourly_curve: list[HourlyPoint],
+) -> list[RoutineCard]:
+    """Build baseline, low-dose, and low-emission commute routine options for the household."""
+    members = constraints.members or [HouseholdMember(name="Commuter", age_group="adult")]
+    leg2_members = [m for m in members if m.age_group == "adult"] or members[:1]
+    dep_point = hourly_curve[constraints.departure_hour]
+    shifted_point = _pick_shifted_point(constraints, hourly_curve, dep_point)
 
-    low_dose_tags = ["Lowest effort swap"]
-    if constraints.has_car:
-        low_dose_tags.append("AC Recirculate")
-    else:
-        low_dose_tags.append("N95 Protected")
-    if shifted_point.hour > dep_h:
-        low_dose_tags.append(f"Shift +{shifted_point.hour - dep_h}h")
-
-    low_em_tags = ["Cleanest community option", "Metro"]
-    if has_knee_constraint:
-        low_em_tags.append("Knee-safe access")
-    else:
-        low_em_tags.append("N95 last-mile")
-
-    return [
-        RoutineCard(
-            id="baseline",
-            title="Current Routine (Baseline)",
-            summary=f"{baseline_mode.replace('_', ' ').title()} at {_format_time(dep_h, dep_m)}",
-            departure_time=_format_time(dep_h, dep_m),
-            total_duration_min=b_dur,
-            total_dose_ug=b_total,
-            dose_by_member=b_by_member,
-            dose_reduction_pct=0.0,
-            tailpipe_co2_g=b_co2,
-            tailpipe_pm25_g=b_pm25,
-            co2_avoided_g=0.0,
-            pm25_avoided_g=0.0,
-            legs=baseline_legs,
-            tags=baseline_tags,
-        ),
-        RoutineCard(
-            id="low_dose_swap",
-            title="Low-Dose Routine Swap",
-            summary=(
-                "Switch car AC to Recirculate + shift flexible leg"
-                if constraints.has_car
-                else "N95 seal + shift flexible leg past inversion peak"
-            ),
-            departure_time=_format_time(dep_h, dep_m),
-            total_duration_min=ld_dur,
-            total_dose_ug=ld_total,
-            dose_by_member=ld_by_member,
-            dose_reduction_pct=_pct_cut(ld_total),
-            tailpipe_co2_g=ld_co2,
-            tailpipe_pm25_g=ld_pm25,
-            co2_avoided_g=max(0.0, round(b_co2 - ld_co2, 1)),
-            pm25_avoided_g=max(0.0, round(b_pm25 - ld_pm25, 3)),
-            legs=low_dose_legs,
-            tags=low_dose_tags,
-        ),
-        RoutineCard(
-            id="low_emission_swap",
-            title="Metro + Clean Community Swap",
-            summary=(
-                "Short sheltered drop to Metro + N95 last-mile"
-                if has_knee_constraint
-                else "N95 walk + AC Metro to cut both dose & tailpipe emissions"
-            ),
-            departure_time=_format_time(dep_h, dep_m),
-            total_duration_min=le_dur,
-            total_dose_ug=le_total,
-            dose_by_member=le_by_member,
-            dose_reduction_pct=_pct_cut(le_total),
-            tailpipe_co2_g=le_co2,
-            tailpipe_pm25_g=le_pm25,
-            co2_avoided_g=max(0.0, round(b_co2 - le_co2, 1)),
-            pm25_avoided_g=max(0.0, round(b_pm25 - le_pm25, 3)),
-            legs=low_em_legs,
-            tags=low_em_tags,
-        ),
-    ]
+    baseline = _build_baseline_card(constraints, members, leg2_members, dep_point)
+    low_dose = _build_low_dose_card(
+        constraints, members, leg2_members, dep_point, shifted_point, baseline
+    )
+    low_em = _build_low_emission_card(
+        constraints, members, leg2_members, dep_point, shifted_point, baseline
+    )
+    return [baseline, low_dose, low_em]

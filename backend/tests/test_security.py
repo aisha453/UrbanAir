@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import pytest
+from fastapi.testclient import TestClient
+
 from app import auth as auth_mod
 from app.main import app
 from app.ratelimit import limiter
-from fastapi.testclient import TestClient
 
 
 @pytest.fixture(autouse=True)

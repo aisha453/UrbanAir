@@ -106,7 +106,7 @@ def log_trip(uid: str, req: CommitTripRequest) -> TripLogItem:
             ),
         )
         conn.commit()
-        trip_id = int(cur.lastrowid)
+        trip_id = int(cur.lastrowid or 0)
     return TripLogItem(
         id=trip_id,
         routine_id=req.routine_id,

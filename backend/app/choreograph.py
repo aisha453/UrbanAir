@@ -7,9 +7,6 @@ import re
 
 import httpx
 
-logger = logging.getLogger("urbanair.choreograph")
-_LLM_ERRORS = (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError)
-
 from .dose import build_routine_cards
 from .providers import (
     CITY_COORDS,
@@ -25,6 +22,9 @@ from .schemas import (
     ParsedConstraints,
     RoutineCard,
 )
+
+logger = logging.getLogger("urbanair.choreograph")
+_LLM_ERRORS = (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError)
 
 _PREFERRED_GROQ_MODELS = (
     "llama-3.3-70b-versatile",
@@ -150,76 +150,95 @@ async def run_llm_chain(messages: list[dict[str, str]], json_mode: bool = False)
     return None, "deterministic"
 
 
+def _extract_city(
+    text: str,
+    explicit_city: str | None,
+    saved_household: HouseholdProfile | None,
+) -> str:
+    city = explicit_city or (saved_household.city if saved_household else None) or "Delhi"
+    for known_city in CITY_COORDS:
+        if known_city in text:
+            return known_city.title()
+    return city
+
+
+def _extract_departure_time(text: str, explicit_hour: int | None) -> tuple[int, int]:
+    if explicit_hour is not None:
+        return explicit_hour, 15
+    t_match = re.search(r"\b(\d{1,2}):(\d{2})\s*(am|pm)?", text)
+    if not t_match:
+        return 8, 15
+    h = int(t_match.group(1))
+    m = int(t_match.group(2))
+    ampm = t_match.group(3)
+    if ampm == "pm" and h < 12:
+        h += 12
+    elif ampm == "am" and h == 12:
+        h = 0
+    if 0 <= h <= 23 and 0 <= m <= 59:
+        return h, m
+    return 8, 15
+
+
+def _extract_car_access(text: str, saved_household: HouseholdProfile | None) -> bool:
+    if "no car" in text or "don't have a car" in text:
+        return False
+    if "have a car" in text or "car" in text:
+        return True
+    return saved_household.has_car if saved_household else ("auto" not in text)
+
+
+def _extract_members(
+    text: str,
+    use_saved_household: bool,
+    saved_household: HouseholdProfile | None,
+) -> list[HouseholdMember]:
+    if saved_household and saved_household.members and use_saved_household:
+        return list(saved_household.members)
+    members: list[HouseholdMember] = []
+    if any(w in text for w in ("school", "kid", "child", "son", "daughter")):
+        members.append(
+            HouseholdMember(name="Child", age_group="child", asthma="kid asthma" in text)
+        )
+    if any(w in text for w in ("grandma", "grandpa", "elderly", "parent", "mom", "dad")):
+        members.append(
+            HouseholdMember(
+                name="Grandma" if "grandma" in text else "Elderly Parent",
+                age_group="elderly",
+                asthma="asthma" in text,
+                knee_pain="knee" in text,
+                max_walk_m=250 if "knee" in text else 600,
+            )
+        )
+    adult_asthma = "asthma" in text and not members
+    members.append(HouseholdMember(name="Commuter", age_group="adult", asthma=adult_asthma))
+    return members
+
+
 def parse_constraints_deterministic(
     req: ChoreographRequest,
     saved_household: HouseholdProfile | None = None,
 ) -> ParsedConstraints:
+    """Parse free-text commute constraints deterministically using regex and household context."""
     text = req.prompt.lower()
-
-    city = req.city or (saved_household.city if saved_household else None) or "Delhi"
-    for known_city in CITY_COORDS:
-        if known_city in text:
-            city = known_city.title()
-            break
-
-    # Distances: first km number -> leg 1; second km number (if any) -> leg 2
     km_matches = [float(m) for m in re.findall(r"(\d+(?:\.\d+)?)\s*km", text)]
     first_leg_km = km_matches[0] if km_matches else 5.0
-    second_leg_km = km_matches[1] if len(km_matches) > 1 else (8.0 if ("office" in text or "work" in text or "then" in text) else 0.0)
-
-    # Metro distance in meters
+    has_second = "office" in text or "work" in text or "then" in text
+    second_leg_km = km_matches[1] if len(km_matches) > 1 else (8.0 if has_second else 0.0)
     m_match = re.search(r"metro[^\d]{0,20}(\d+)\s*m\b", text)
     metro_walk_m = int(m_match.group(1)) if m_match else 700
-
-    # Departure hour/minute
-    dep_hour = req.departure_hour if req.departure_hour is not None else 8
-    dep_min = 15
-    t_match = re.search(r"\b(\d{1,2}):(\d{2})\s*(am|pm)?", text)
-    if t_match and req.departure_hour is None:
-        h = int(t_match.group(1))
-        m = int(t_match.group(2))
-        ampm = t_match.group(3)
-        if ampm == "pm" and h < 12:
-            h += 12
-        elif ampm == "am" and h == 12:
-            h = 0
-        if 0 <= h <= 23 and 0 <= m <= 59:
-            dep_hour, dep_min = h, m
-
-    has_car = saved_household.has_car if saved_household else ("car" in text or "auto" not in text)
-    if "no car" in text or "don't have a car" in text:
-        has_car = False
-    elif "have a car" in text or "car" in text:
-        has_car = True
-
-    members: list[HouseholdMember] = []
-    if saved_household and saved_household.members and req.use_saved_household:
-        members = list(saved_household.members)
-    else:
-        if any(w in text for w in ("school", "kid", "child", "son", "daughter")):
-            members.append(HouseholdMember(name="Child", age_group="child", asthma="kid asthma" in text))
-        if any(w in text for w in ("grandma", "grandpa", "elderly", "parent", "mom", "dad")):
-            members.append(
-                HouseholdMember(
-                    name="Grandma" if "grandma" in text else "Elderly Parent",
-                    age_group="elderly",
-                    asthma="asthma" in text,
-                    knee_pain="knee" in text,
-                    max_walk_m=250 if "knee" in text else 600,
-                )
-            )
-        members.append(HouseholdMember(name="Commuter", age_group="adult", asthma=("asthma" in text and not members)))
+    dep_hour, dep_min = _extract_departure_time(text, req.departure_hour)
 
     return ParsedConstraints(
-        city=city,
+        city=_extract_city(text, req.city, saved_household),
         first_leg_km=first_leg_km,
         second_leg_km=second_leg_km,
         departure_hour=dep_hour,
         departure_minute=dep_min,
         flexible_second_leg=("office" in text or "flexible" in text or second_leg_km > 0),
-        has_car=has_car,
+        has_car=_extract_car_access(text, saved_household),
         metro_walk_m=metro_walk_m,
-        members=members,
+        members=_extract_members(text, req.use_saved_household, saved_household),
     )
 
 

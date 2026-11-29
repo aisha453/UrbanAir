@@ -3,13 +3,14 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
+
 from app import auth as auth_mod
 from app import choreograph as choreograph_mod
 from app.auth import AuthUser, get_current_user
 from app.main import app
 from app.providers import _synthetic_hourly_fallback
 from app.ratelimit import limiter
-from fastapi.testclient import TestClient
 
 
 @pytest.fixture(autouse=True)
