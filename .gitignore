@@ -39,6 +39,7 @@ yarn-debug.log*
 pnpm-debug.log*
 
 # Local AI / Tooling caches & logs
+.agent/
 .codex/
 .impeccable/
 *.log
