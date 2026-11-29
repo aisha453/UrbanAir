@@ -4,13 +4,19 @@ import json
 import logging
 import os
 import re
+
 import httpx
 
 logger = logging.getLogger("urbanair.choreograph")
 _LLM_ERRORS = (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError)
 
 from .dose import build_routine_cards
-from .providers import CITY_COORDS, estimate_route, fetch_hourly_air_and_blh, geocode_city_or_place
+from .providers import (
+    CITY_COORDS,
+    estimate_route,
+    fetch_hourly_air_and_blh,
+    geocode_city_or_place,
+)
 from .schemas import (
     ChoreographRequest,
     ChoreographResponse,
@@ -19,7 +25,6 @@ from .schemas import (
     ParsedConstraints,
     RoutineCard,
 )
-
 
 _PREFERRED_GROQ_MODELS = (
     "llama-3.3-70b-versatile",

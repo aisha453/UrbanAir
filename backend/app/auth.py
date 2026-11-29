@@ -6,12 +6,14 @@ import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Annotated
 
 import firebase_admin
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from firebase_admin import auth as fb_auth
 from firebase_admin import credentials
+from firebase_admin import exceptions as fb_exceptions
 
 from .ratelimit import client_ip, limit_authenticated, limiter
 
@@ -89,7 +91,7 @@ def _token_bucket_key(ip: str, token: str | None) -> str:
 
 async def get_current_user(
     request: Request,
-    creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)] = None,
 ) -> AuthUser:
     ip = client_ip(request)
     raw_token = creds.credentials if creds else None
@@ -115,7 +117,7 @@ async def get_current_user(
 
     try:
         decoded = fb_auth.verify_id_token(raw_token)
-    except Exception:
+    except (ValueError, TypeError, fb_exceptions.FirebaseError):
         logger.warning("Firebase ID token verification failed for ip=%s", ip)
         limiter.record_auth_failure(ip_key)
         limiter.record_auth_failure(acct_key)

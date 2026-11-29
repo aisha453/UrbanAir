@@ -235,15 +235,21 @@ export function RouteMapWidget({
       <div className="absolute left-3 top-3 z-10 flex items-center gap-2">
         <button
           type="button"
+          aria-pressed={mapFlavor === "street"}
           onClick={() => setMapFlavor((f) => (f === "clean" ? "street" : "clean"))}
           className="ua-btn-secondary inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3 text-sm font-medium shadow-sm"
         >
-          <Layers size={15} />
+          <Layers size={15} aria-hidden="true" />
           <span>{mapFlavor === "clean" ? "Street Details" : "Clean Monochrome"}</span>
         </button>
       </div>
 
-      <div ref={containerRef} className="h-full w-full flex-1" />
+      <div
+        ref={containerRef}
+        role="region"
+        aria-label="Interactive route air quality and traffic map"
+        className="h-full w-full flex-1"
+      />
 
       <div
         className="flex flex-wrap items-center justify-between gap-2 border-t px-3.5 py-2 text-xs"

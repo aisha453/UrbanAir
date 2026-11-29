@@ -3,7 +3,12 @@ from __future__ import annotations
 from app.choreograph import parse_constraints_deterministic
 from app.dose import build_routine_cards, compute_leg_dose, corridor_concentration
 from app.providers import _synthetic_hourly_fallback
-from app.schemas import ChoreographRequest, HouseholdMember, HouseholdProfile, ParsedConstraints
+from app.schemas import (
+    ChoreographRequest,
+    HouseholdMember,
+    HouseholdProfile,
+    ParsedConstraints,
+)
 
 
 def test_mode_and_mask_dose_physics() -> None:

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import logging
 import os
+from typing import Annotated
+
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -76,8 +78,11 @@ def health() -> dict:
     }
 
 
+CurrentUser = Annotated[AuthUser, Depends(get_current_user)]
+
+
 @app.get("/api/me/household", response_model=HouseholdProfile)
-def read_household(user: AuthUser = Depends(get_current_user)) -> HouseholdProfile:
+def read_household(user: CurrentUser) -> HouseholdProfile:
     saved = get_household(user.uid)
     return saved or HouseholdProfile()
 
@@ -85,7 +90,7 @@ def read_household(user: AuthUser = Depends(get_current_user)) -> HouseholdProfi
 @app.put("/api/me/household", response_model=HouseholdProfile)
 def save_household(
     profile: HouseholdProfile,
-    user: AuthUser = Depends(get_current_user),
+    user: CurrentUser,
 ) -> HouseholdProfile:
     return upsert_household(user.uid, profile)
 
@@ -93,7 +98,7 @@ def save_household(
 @app.post("/api/choreograph", response_model=ChoreographResponse)
 async def choreograph(
     req: ChoreographRequest,
-    user: AuthUser = Depends(get_current_user),
+    user: CurrentUser,
 ) -> ChoreographResponse:
     saved = get_household(user.uid) if req.use_saved_household else None
     return await choreograph_commute(req, saved_household=saved)
@@ -102,23 +107,23 @@ async def choreograph(
 @app.post("/api/trips/commit", response_model=TripLogItem)
 def commit_trip(
     req: CommitTripRequest,
-    user: AuthUser = Depends(get_current_user),
+    user: CurrentUser,
 ) -> TripLogItem:
     return log_trip(user.uid, req)
 
 
 @app.get("/api/trips/summary", response_model=TripSummaryResponse)
 def trip_summary(
+    user: CurrentUser,
     days: int = Query(default=7, ge=1, le=90),
-    user: AuthUser = Depends(get_current_user),
 ) -> TripSummaryResponse:
     return get_weekly_summary(user.uid, days=days)
 
 
 @app.get("/api/places/autocomplete", response_model=list[PlaceSuggestion])
 async def places_autocomplete(
+    user: CurrentUser,
     q: str = Query(min_length=2, max_length=120),
-    user: AuthUser = Depends(get_current_user),
 ) -> list[PlaceSuggestion]:
     return await autocomplete_places(q)
 
@@ -126,7 +131,7 @@ async def places_autocomplete(
 @app.post("/api/routes/optimize", response_model=OptimizeRouteResponse)
 async def optimize_route(
     req: OptimizeRouteRequest,
-    user: AuthUser = Depends(get_current_user),
+    user: CurrentUser,
 ) -> OptimizeRouteResponse:
     saved = get_household(user.uid) if req.use_saved_household else None
     return await route_pipeline.optimize(req, saved_household=saved)

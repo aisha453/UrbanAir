@@ -1,19 +1,18 @@
 from __future__ import annotations
 
-import asyncio
-from fastapi.testclient import TestClient
-
 from app import pipeline as pipeline_mod
 from app import providers
 from app.auth import AuthUser, get_current_user
 from app.main import app
 from app.providers import (
-    RawCandidateRoute,
     dedupe_grid_key,
     sample_route_coordinates,
 )
 from app.ratelimit import limiter
-from app.schemas import GuidanceStep, HouseholdMember, OptimizeRouteRequest, PlaceSuggestion, TrafficSegment
+from app.schemas import (
+    PlaceSuggestion,
+)
+from fastapi.testclient import TestClient
 
 
 def test_sampling_and_grid_deduplication() -> None:

@@ -5,6 +5,7 @@ import logging
 import os
 from typing import Protocol
 from urllib.parse import quote
+
 import httpx
 
 from .provider_parsers import (

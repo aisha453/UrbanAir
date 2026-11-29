@@ -2,10 +2,16 @@ from __future__ import annotations
 
 import os
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from .schemas import CommitTripRequest, HouseholdProfile, TripLogItem, TripSummaryResponse
+from .schemas import (
+    CommitTripRequest,
+    HouseholdProfile,
+    TripLogItem,
+    TripSummaryResponse,
+)
+
 
 # Single-file SQLite persistence for MVP; swap to Firestore/Postgres for multi-instance scale.
 def _db_path() -> Path:
@@ -58,7 +64,7 @@ def get_household(uid: str) -> HouseholdProfile | None:
 
 
 def upsert_household(uid: str, profile: HouseholdProfile) -> HouseholdProfile:
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     payload = profile.model_dump_json()
     with _connect() as conn:
         conn.execute(
@@ -76,7 +82,7 @@ def upsert_household(uid: str, profile: HouseholdProfile) -> HouseholdProfile:
 
 
 def log_trip(uid: str, req: CommitTripRequest) -> TripLogItem:
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     dose_avoided = max(0.0, round(req.baseline_dose_ug - req.chosen_dose_ug, 2))
     with _connect() as conn:
         cur = conn.execute(
@@ -113,7 +119,7 @@ def log_trip(uid: str, req: CommitTripRequest) -> TripLogItem:
 
 
 def get_weekly_summary(uid: str, days: int = 7) -> TripSummaryResponse:
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    cutoff = (datetime.now(UTC) - timedelta(days=days)).isoformat()
     with _connect() as conn:
         rows = conn.execute(
             """

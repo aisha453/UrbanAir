@@ -2,8 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { BudgetSummary } from "../components/BudgetSummary";
 import { ConversationalCheckbox } from "../components/ConversationalCheckbox";
+import { InversionStrip } from "../components/InversionStrip";
 import { RouteOptionCard } from "../components/RouteOptionCard";
-import type { CandidateRoute } from "../types/api";
+import { RoutineCards } from "../components/RoutineCards";
+import type { CandidateRoute, HourlyPoint, RoutineCard } from "../types/api";
 
 const SAMPLE_ROUTE: CandidateRoute = {
   route_id: "route-1",
@@ -160,3 +162,83 @@ describe("BudgetSummary", () => {
     expect(screen.getByText("Metro + Clean Community Swap")).toBeInTheDocument();
   });
 });
+
+describe("RoutineCards and InversionStrip", () => {
+  it("renders routine cards with dose reductions and triggers commit", () => {
+    const cards: RoutineCard[] = [
+      {
+        id: "baseline",
+        title: "Current Routine",
+        summary: "Standard car drive",
+        departure_time: "08:15",
+        total_duration_min: 32,
+        total_dose_ug: 100,
+        dose_by_member: [{ member_name: "Child", dose_ug: 100 }],
+        dose_reduction_pct: 0,
+        tailpipe_co2_g: 2000,
+        tailpipe_pm25_g: 0.3,
+        co2_avoided_g: 0,
+        pm25_avoided_g: 0,
+        legs: [
+          {
+            label: "Leg 1",
+            mode: "car_ac_fresh",
+            mask: "none",
+            duration_min: 32,
+            distance_km: 8,
+            corridor_pm25: 120,
+            dose_by_member: [{ member_name: "Child", dose_ug: 100 }],
+          },
+        ],
+        tags: [],
+      },
+      {
+        id: "low_emission_swap",
+        title: "Metro + Clean Swap",
+        summary: "N95 walk + AC Metro",
+        departure_time: "08:45",
+        total_duration_min: 28,
+        total_dose_ug: 20,
+        dose_by_member: [{ member_name: "Child", dose_ug: 20 }],
+        dose_reduction_pct: 80,
+        tailpipe_co2_g: 250,
+        tailpipe_pm25_g: 0,
+        co2_avoided_g: 1750,
+        pm25_avoided_g: 0.3,
+        legs: [
+          {
+            label: "Metro",
+            mode: "ac_metro",
+            mask: "n95",
+            duration_min: 28,
+            distance_km: 8,
+            corridor_pm25: 40,
+            dose_by_member: [{ member_name: "Child", dose_ug: 20 }],
+          },
+        ],
+        tags: [],
+      },
+    ];
+    const onCommit = vi.fn();
+    render(<RoutineCards cards={cards} committingId={null} committedId={null} onCommit={onCommit} />);
+
+    expect(screen.getByText("-80% dust")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Choose This Routine/i }));
+    expect(onCommit).toHaveBeenCalledWith(cards[1], 100);
+  });
+
+  it("renders hourly inversion strip window with departure marker", () => {
+    const curve: HourlyPoint[] = Array.from({ length: 24 }, (_, hour) => ({
+      hour,
+      time_label: `${String(hour).padStart(2, "0")}:00`,
+      pm25_ug_m3: hour < 9 ? 195 : 85,
+      boundary_layer_m: hour < 9 ? 180 : 900,
+      inversion_risk: hour < 9 ? "high" : "low",
+    }));
+
+    render(<InversionStrip curve={curve} departureHour={8} />);
+    expect(screen.getByText("Your time")).toBeInTheDocument();
+    expect(screen.getByText("08:00")).toBeInTheDocument();
+  });
+});
+

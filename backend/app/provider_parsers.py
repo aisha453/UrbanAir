@@ -3,7 +3,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from math import atan2, cos, radians, sin, sqrt
 
-from .schemas import GuidanceStep, HourlyPoint, PlaceSuggestion, TrafficSegment, TravelMode
+from .schemas import (
+    GuidanceStep,
+    HourlyPoint,
+    PlaceSuggestion,
+    TrafficSegment,
+    TravelMode,
+)
 
 CITY_COORDS: dict[str, tuple[float, float]] = {
     "delhi": (28.6139, 77.2090),
