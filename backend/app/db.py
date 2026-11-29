@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .schemas import CommitTripRequest, HouseholdProfile, TripLogItem, TripSummaryResponse
 
-# shortcut: single-file SQLite for MVP persistence, upgrade to Firestore/Postgres for multi-instance deployment
+# Single-file SQLite persistence for MVP; swap to Firestore/Postgres for multi-instance scale.
 def _db_path() -> Path:
     raw = os.getenv("URBANAIR_DB_PATH", "urbanair.db").strip() or "urbanair.db"
     return Path(raw)

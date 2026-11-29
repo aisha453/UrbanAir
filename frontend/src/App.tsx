@@ -153,28 +153,31 @@ export function App() {
         <nav className="flex flex-wrap items-center gap-2" aria-label="Main navigation">
           <button
             type="button"
+            aria-current={tab === "map" ? "page" : undefined}
             onClick={() => setTab("map")}
             className={`inline-flex min-h-[46px] items-center gap-2 rounded-xl px-4 text-sm font-semibold ${
               tab === "map" ? "ua-btn-primary" : "ua-btn-secondary"
             }`}
           >
-            <MapPin size={17} />
+            <MapPin size={17} aria-hidden="true" />
             <span>Map Route</span>
           </button>
 
           <button
             type="button"
+            aria-current={tab === "choreograph" ? "page" : undefined}
             onClick={() => setTab("choreograph")}
             className={`inline-flex min-h-[46px] items-center gap-2 rounded-xl px-4 text-sm font-semibold ${
               tab === "choreograph" ? "ua-btn-primary" : "ua-btn-secondary"
             }`}
           >
-            <Compass size={17} />
+            <Compass size={17} aria-hidden="true" />
             <span>Family Day Plan</span>
           </button>
 
           <button
             type="button"
+            aria-current={tab === "budget" ? "page" : undefined}
             onClick={() => {
               setTab("budget");
               api.getTripSummary().then(setSummary).catch(() => {});
@@ -183,16 +186,17 @@ export function App() {
               tab === "budget" ? "ua-btn-primary" : "ua-btn-secondary"
             }`}
           >
-            <BarChart3 size={17} />
+            <BarChart3 size={17} aria-hidden="true" />
             <span>My Savings</span>
           </button>
 
           <button
             type="button"
+            aria-label={theme === "light" ? "Switch to dark theme" : "Switch to light theme"}
             onClick={toggleTheme}
             className="ua-btn-secondary inline-flex min-h-[46px] items-center gap-2 rounded-xl px-3.5 text-sm font-medium"
           >
-            {theme === "light" ? <Moon size={17} /> : <Sun size={17} />}
+            {theme === "light" ? <Moon size={17} aria-hidden="true" /> : <Sun size={17} aria-hidden="true" />}
             <span>{theme === "light" ? "Dark" : "Light"}</span>
           </button>
 
@@ -201,7 +205,7 @@ export function App() {
             onClick={() => auth && signOut(auth)}
             className="ua-btn-secondary inline-flex min-h-[46px] items-center gap-2 rounded-xl px-3.5 text-sm font-medium"
           >
-            <LogOut size={17} />
+            <LogOut size={17} aria-hidden="true" />
             <span>Sign Out</span>
           </button>
         </nav>

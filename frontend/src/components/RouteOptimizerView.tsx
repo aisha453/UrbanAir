@@ -1,17 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
-import {
-  ArrowRight,
-  ArrowUpDown,
-  Bike,
-  Car,
-  ChevronDown,
-  ChevronUp,
-  Footprints,
-  Navigation,
-  RotateCcw,
-  ShieldCheck,
-} from "lucide-react";
-import { motion } from "motion/react";
+import { useState, type FormEvent } from "react";
+import { ArrowRight, ArrowUpDown, Bike, Car, Footprints, RotateCcw } from "lucide-react";
 import { api } from "../lib/api";
 import type {
   CandidateRoute,
@@ -22,7 +10,9 @@ import type {
   RouteTravelMode,
 } from "../types/api";
 import { ConversationalCheckbox } from "./ConversationalCheckbox";
+import { PlaceField } from "./PlaceField";
 import { RouteMapWidget } from "./RouteMapWidget";
+import { RouteOptionCard } from "./RouteOptionCard";
 
 interface Props {
   theme: "light" | "dark";
@@ -30,91 +20,11 @@ interface Props {
   onCommitted: () => void;
 }
 
-function PlaceField({
-  id,
-  label,
-  value,
-  placeholder,
-  onChange,
-  onPick,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  placeholder: string;
-  onChange: (text: string) => void;
-  onPick: (place: PlaceSuggestion) => void;
-}) {
-  const [items, setItems] = useState<PlaceSuggestion[]>([]);
-  const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    const q = value.trim();
-    if (!open || q.length < 3) {
-      setItems([]);
-      return;
-    }
-    const timer = setTimeout(() => {
-      api
-        .autocompletePlaces(q)
-        .then((res) => setItems(res))
-        .catch(() => setItems([]));
-    }, 280);
-    return () => clearTimeout(timer);
-  }, [value, open]);
-
-  return (
-    <div className="relative">
-      <label htmlFor={id} className="mb-1 block text-sm font-medium" style={{ color: "var(--ua-ink-muted)" }}>
-        {label}
-      </label>
-      <input
-        id={id}
-        type="text"
-        value={value}
-        onChange={(e) => {
-          onChange(e.target.value);
-          setOpen(true);
-        }}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 180)}
-        placeholder={placeholder}
-        className="min-h-[48px] w-full rounded-xl border px-3.5 text-base"
-        style={{
-          borderColor: "var(--ua-border-strong)",
-          backgroundColor: "var(--ua-surface-raised)",
-          color: "var(--ua-ink)",
-        }}
-      />
-      {open && items.length > 0 && (
-        <ul
-          className="ua-card absolute left-0 right-0 z-20 mt-1 max-h-56 overflow-y-auto p-1"
-          role="listbox"
-        >
-          {items.map((item) => (
-            <li key={item.id}>
-              <button
-                type="button"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  onPick(item);
-                  setOpen(false);
-                }}
-                className="flex min-h-[44px] w-full flex-col items-start rounded-lg px-3 py-2 text-left text-sm hover:opacity-80"
-                style={{ backgroundColor: "var(--ua-surface)" }}
-              >
-                <span className="font-semibold">{item.label}</span>
-                <span className="text-xs" style={{ color: "var(--ua-ink-muted)" }}>
-                  {item.address}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
+const TRAVEL_MODES = [
+  ["car", "Car", Car],
+  ["pedestrian", "Walk", Footprints],
+  ["bicycle", "Cycle", Bike],
+] as const;
 
 export function RouteOptimizerView({ theme, household, onCommitted }: Props) {
   const [originText, setOriginText] = useState("Connaught Place, Delhi");
@@ -231,7 +141,7 @@ export function RouteOptimizerView({ theme, household, onCommitted }: Props) {
               }}
               className="ua-btn-secondary inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3 text-xs font-medium"
             >
-              <RotateCcw size={14} />
+              <RotateCcw size={14} aria-hidden="true" />
               <span>Demo Route</span>
             </button>
           </div>
@@ -258,7 +168,7 @@ export function RouteOptimizerView({ theme, household, onCommitted }: Props) {
                 onClick={handleSwap}
                 className="ua-btn-secondary inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3 text-sm font-medium"
               >
-                <ArrowUpDown size={15} />
+                <ArrowUpDown size={15} aria-hidden="true" />
                 <span>Swap Places</span>
               </button>
             </div>
@@ -279,38 +189,34 @@ export function RouteOptimizerView({ theme, household, onCommitted }: Props) {
             />
           </div>
 
-          <div className="mt-5">
-            <div className="mb-2 text-sm font-semibold">How are you traveling?</div>
+          <fieldset className="mt-5">
+            <legend className="mb-2 text-sm font-semibold">How are you traveling?</legend>
             <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  ["car", "Car", Car],
-                  ["pedestrian", "Walk", Footprints],
-                  ["bicycle", "Cycle", Bike],
-                ] as const
-              ).map(([mode, label, Icon]) => (
+              {TRAVEL_MODES.map(([mode, label, Icon]) => (
                 <button
                   key={mode}
                   type="button"
+                  aria-pressed={travelMode === mode}
                   onClick={() => setTravelMode(mode)}
                   className={`flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl text-sm font-semibold ${
                     travelMode === mode ? "ua-btn-primary" : "ua-btn-secondary"
                   }`}
                 >
-                  <Icon size={16} />
+                  <Icon size={16} aria-hidden="true" />
                   <span>{label}</span>
                 </button>
               ))}
             </div>
-          </div>
+          </fieldset>
 
-          <div className="mt-4">
-            <div className="mb-2 text-sm font-semibold">Compare against past air history</div>
+          <fieldset className="mt-4">
+            <legend className="mb-2 text-sm font-semibold">Compare against past air history</legend>
             <div className="grid grid-cols-3 gap-2">
               {[3, 5, 7].map((days) => (
                 <button
                   key={days}
                   type="button"
+                  aria-pressed={pastDays === days}
                   onClick={() => setPastDays(days)}
                   className={`flex min-h-[44px] items-center justify-center rounded-xl text-sm font-semibold ${
                     pastDays === days ? "ua-btn-primary" : "ua-btn-secondary"
@@ -320,7 +226,7 @@ export function RouteOptimizerView({ theme, household, onCommitted }: Props) {
                 </button>
               ))}
             </div>
-          </div>
+          </fieldset>
 
           <div className="mt-4 space-y-2.5">
             <ConversationalCheckbox
@@ -357,7 +263,7 @@ export function RouteOptimizerView({ theme, household, onCommitted }: Props) {
             className="ua-btn-primary mt-5 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl px-5 text-base font-semibold disabled:opacity-50"
           >
             <span>{loading ? "Checking live traffic & air..." : "Find Cleanest Route"}</span>
-            <ArrowRight size={18} />
+            <ArrowRight size={18} aria-hidden="true" />
           </button>
         </form>
 
@@ -368,7 +274,7 @@ export function RouteOptimizerView({ theme, household, onCommitted }: Props) {
         )}
 
         {result && (
-          <div className="space-y-3">
+          <div className="space-y-3" aria-live="polite">
             <div className="ua-card p-4">
               <div className="mb-1 flex items-center justify-between text-xs" style={{ color: "var(--ua-ink-muted)" }}>
                 <span>Our recommendation</span>
@@ -377,110 +283,20 @@ export function RouteOptimizerView({ theme, household, onCommitted }: Props) {
               <p className="text-base leading-relaxed">{result.summary_text}</p>
             </div>
 
-            {result.routes.map((r) => {
-              const isSelected = selectedRouteId === r.route_id;
-              const stepsOpen = stepsOpenId === r.route_id;
-              const isSaved = committedRouteId === r.route_id;
-
-              return (
-                <div
-                  key={r.route_id}
-                  className={`ua-card p-4 ${isSelected ? "ua-card-selected" : ""}`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setSelectedRouteId(r.route_id)}
-                    className="w-full text-left"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-display text-lg font-bold">{r.label}</span>
-                      {r.is_optimal && (
-                        <span className="ua-highlight text-sm">Healthiest Pick</span>
-                      )}
-                    </div>
-
-                    <div className="mt-2.5 grid grid-cols-3 gap-2 text-sm">
-                      <div>
-                        <div style={{ color: "var(--ua-ink-muted)" }}>Time</div>
-                        <div className="font-data font-bold">
-                          {r.travel_time_min} min
-                        </div>
-                        <div className="text-xs" style={{ color: "var(--ua-ink-soft)" }}>
-                          {r.traffic_delay_min > 0 ? `+${r.traffic_delay_min}m jam` : "Smooth"}
-                        </div>
-                      </div>
-                      <div>
-                        <div style={{ color: "var(--ua-ink-muted)" }}>Air now / {result.past_days}d avg</div>
-                        <div className="font-data font-bold">
-                          {r.air.current_us_aqi} / {r.air.avg_us_aqi_past_n_days} AQI
-                        </div>
-                        <div className="text-xs" style={{ color: "var(--ua-ink-soft)" }}>
-                          Peak {r.air.max_sample_aqi} AQI
-                        </div>
-                      </div>
-                      <div>
-                        <div style={{ color: "var(--ua-ink-muted)" }}>Dust inhaled</div>
-                        <div className="font-data font-bold">{r.inhaled_dose_ug} µg</div>
-                        <div className="text-xs" style={{ color: "var(--ua-ink-soft)" }}>
-                          {r.distance_km} km
-                        </div>
-                      </div>
-                    </div>
-                  </button>
-
-                  <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3" style={{ borderColor: "var(--ua-border)" }}>
-                    <button
-                      type="button"
-                      onClick={() => setStepsOpenId(stepsOpen ? null : r.route_id)}
-                      className="ua-btn-secondary inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-3 text-sm font-medium"
-                    >
-                      <Navigation size={15} />
-                      <span>Turn-by-turn ({r.instructions.length})</span>
-                      {stepsOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={committingId === r.route_id || isSaved}
-                      onClick={() => handleSaveRoute(r)}
-                      className="ua-btn-primary inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-semibold"
-                    >
-                      {isSaved ? (
-                        <>
-                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8">
-                            <motion.path
-                              d="M5 13l4 4L19 7"
-                              initial={{ pathLength: 0 }}
-                              animate={{ pathLength: 1 }}
-                              transition={{ duration: 0.28 }}
-                            />
-                          </svg>
-                          <span>Saved</span>
-                        </>
-                      ) : (
-                        <>
-                          <ShieldCheck size={15} />
-                          <span>{committingId === r.route_id ? "Saving..." : "Save Route"}</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-
-                  {stepsOpen && r.instructions.length > 0 && (
-                    <ol className="mt-3 max-h-48 space-y-1.5 overflow-y-auto border-t pt-2.5 text-sm" style={{ borderColor: "var(--ua-border)", color: "var(--ua-ink-muted)" }}>
-                      {r.instructions.map((st, idx) => (
-                        <li key={idx}>
-                          <span className="font-data font-semibold" style={{ color: "var(--ua-ink)" }}>
-                            {idx + 1}.
-                          </span>{" "}
-                          {st.message}
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-                </div>
-              );
-            })}
+            {result.routes.map((r) => (
+              <RouteOptionCard
+                key={r.route_id}
+                route={r}
+                pastDays={result.past_days}
+                isSelected={selectedRouteId === r.route_id}
+                stepsOpen={stepsOpenId === r.route_id}
+                isSaved={committedRouteId === r.route_id}
+                isSaving={committingId === r.route_id}
+                onSelect={() => setSelectedRouteId(r.route_id)}
+                onToggleSteps={() => setStepsOpenId(stepsOpenId === r.route_id ? null : r.route_id)}
+                onSave={() => handleSaveRoute(r)}
+              />
+            ))}
           </div>
         )}
       </div>

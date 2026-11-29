@@ -197,3 +197,39 @@ def test_autocomplete_endpoint_validation_and_fallback(monkeypatch) -> None:
         assert ok.json()[0]["label"] == "Delhi Gate"
     finally:
         app.dependency_overrides.clear()
+
+
+def test_provider_parsers_handle_suggestions_and_osrm_steps() -> None:
+    from app.provider_parsers import parse_osrm_routes, parse_tomtom_suggestions
+
+    places = parse_tomtom_suggestions(
+        [
+            {"id": "1", "poi": {"name": "Jantar Mantar"}, "address": {"freeformAddress": "Jantar Mantar, Delhi"}, "position": {"lat": 28.627, "lon": 77.216}},
+            {"id": "bad", "position": {}},
+        ],
+        "Jantar",
+    )
+    assert len(places) == 1
+    assert places[0].label == "Jantar Mantar"
+
+    routes = parse_osrm_routes(
+        [
+            {
+                "distance": 1200,
+                "duration": 180,
+                "geometry": {"coordinates": [[77.21, 28.62], [77.22, 28.63]]},
+                "legs": [
+                    {
+                        "steps": [
+                            {"distance": 400, "duration": 60, "name": "Janpath", "maneuver": {"type": "turn", "modifier": "left", "location": [77.21, 28.62]}}
+                        ]
+                    }
+                ],
+            }
+        ],
+        28.62,
+        77.21,
+    )
+    assert len(routes) == 1
+    assert routes[0].instructions[0].message == "Turn left onto Janpath"
+

@@ -72,7 +72,7 @@ def _ensure_firebase_app() -> None:
 
         _init_error = "Firebase Auth is not configured on server."
         logger.warning(_init_error)
-    except Exception:  # pragma: no cover - defensive init guard
+    except (ValueError, OSError, json.JSONDecodeError):
         _init_error = "Firebase initialization failed."
         logger.exception("Firebase initialization failed")
 

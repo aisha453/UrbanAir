@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 from threading import Lock
 
@@ -21,9 +22,12 @@ from .schemas import (
     MemberDose,
     OptimizeRouteRequest,
     OptimizeRouteResponse,
+    PlaceSuggestion,
     RouteAirStats,
     TransportMode,
 )
+
+logger = logging.getLogger("urbanair.pipeline")
 
 
 def _dose_mode_for_request(req: OptimizeRouteRequest) -> TransportMode:
@@ -65,14 +69,35 @@ def _deterministic_score(
     return round(((1.0 - health_priority) * time_score + health_priority * health_score) * 100.0, 2)
 
 
-# shortcut: 120s in-memory TTL cache per normalized query to protect free-tier TomTom/Open-Meteo quotas
+async def _resolve_place(
+    query: str,
+    lat: float | None,
+    lon: float | None,
+    picked_id: str,
+) -> PlaceSuggestion:
+    """Return picked autocomplete coordinates directly, or geocode the raw query."""
+    if lat is not None and lon is not None:
+        return PlaceSuggestion(
+            id=picked_id,
+            label=query,
+            address=query,
+            lat=float(lat),
+            lon=float(lon),
+        )
+    return await geocode_address(query)
+
+
 class RoutePipelineService:
+    """Orchestrates geocoding, routing, batched air sampling, dosimetry, and AI selection."""
+
     def __init__(self, cache_ttl_sec: int = 120) -> None:
+        """Initialize the pipeline with an in-memory TTL cache to protect free-tier quotas."""
         self._ttl = cache_ttl_sec
         self._lock = Lock()
         self._cache: dict[str, tuple[float, OptimizeRouteResponse]] = {}
 
     def clear_cache(self) -> None:
+        """Clear all cached route optimization responses."""
         with self._lock:
             self._cache.clear()
 
@@ -108,33 +133,8 @@ class RoutePipelineService:
                 return hit[1]
 
         # Stage 1: Geocode origin & destination (if coordinates weren't picked from autocomplete)
-        origin_place = (
-            await geocode_address(req.origin)
-            if (req.origin_lat is None or req.origin_lon is None)
-            else (await geocode_address(req.origin) if False else None)
-        )
-        if origin_place is None:
-            from .schemas import PlaceSuggestion
-
-            origin_place = PlaceSuggestion(
-                id="picked-origin",
-                label=req.origin,
-                address=req.origin,
-                lat=float(req.origin_lat),
-                lon=float(req.origin_lon),
-            )
-        if req.dest_lat is not None and req.dest_lon is not None:
-            from .schemas import PlaceSuggestion
-
-            dest_place = PlaceSuggestion(
-                id="picked-dest",
-                label=req.destination,
-                address=req.destination,
-                lat=float(req.dest_lat),
-                lon=float(req.dest_lon),
-            )
-        else:
-            dest_place = await geocode_address(req.destination)
+        origin_place = await _resolve_place(req.origin, req.origin_lat, req.origin_lon, "picked-origin")
+        dest_place = await _resolve_place(req.destination, req.dest_lat, req.dest_lon, "picked-dest")
 
         # Stage 2: Fetch candidate routes with live traffic & turn-by-turn guidance
         raw_routes: list[RawCandidateRoute] = await fetch_candidate_routes(
@@ -276,7 +276,8 @@ class RoutePipelineService:
                 if picked in valid_ids:
                     optimal_id = picked
                 summary_text = str(parsed_ai.get("summary") or "").strip()
-            except Exception:
+            except (json.JSONDecodeError, TypeError, ValueError) as exc:
+                logger.warning("AI route decision parse fallback to deterministic: %s", exc)
                 ai_provider = "deterministic"
 
         if not summary_text:

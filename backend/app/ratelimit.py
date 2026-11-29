@@ -18,8 +18,8 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
-# shortcut: in-memory per-process rate limiter for MVP; swap to Redis for multi-worker deployments
 class RateLimiter:
+    """In-memory per-process sliding-window rate limiter; swap to Redis for multi-worker scale."""
     def __init__(self) -> None:
         self._lock = Lock()
         self._hits: dict[str, deque[float]] = defaultdict(deque)

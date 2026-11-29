@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import httpx
+
+logger = logging.getLogger("urbanair.choreograph")
+_LLM_ERRORS = (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError)
 
 from .dose import build_routine_cards
 from .providers import CITY_COORDS, estimate_route, fetch_hourly_air_and_blh, geocode_city_or_place
@@ -32,7 +36,8 @@ async def _pick_groq_model(client: httpx.AsyncClient, headers: dict[str, str]) -
         resp = await client.get("https://api.groq.com/openai/v1/models", headers=headers)
         resp.raise_for_status()
         available = [m.get("id") for m in resp.json().get("data", []) if m.get("id")]
-    except Exception:
+    except _LLM_ERRORS as exc:
+        logger.debug("Groq model list lookup fell back to default: %s", exc)
         return configured or _PREFERRED_GROQ_MODELS[0]
 
     if configured and configured in available:
@@ -64,7 +69,8 @@ async def _call_groq(messages: list[dict[str, str]], json_mode: bool = False) ->
             resp.raise_for_status()
             content = resp.json()["choices"][0]["message"]["content"]
             return content, f"groq:{model}"
-    except Exception:
+    except _LLM_ERRORS as exc:
+        logger.warning("Groq completion unavailable, trying next provider: %s", exc)
         return None, None
 
 
@@ -74,7 +80,8 @@ async def _pick_ollama_model(client: httpx.AsyncClient, base_url: str) -> str | 
         resp = await client.get(f"{base_url}/api/tags")
         resp.raise_for_status()
         models = [m.get("name") for m in resp.json().get("models", []) if m.get("name")]
-    except Exception:
+    except _LLM_ERRORS as exc:
+        logger.debug("Ollama tags lookup failed: %s", exc)
         return None
     if not models:
         return None
@@ -97,7 +104,8 @@ async def _call_ollama(messages: list[dict[str, str]], json_mode: bool = False) 
             resp.raise_for_status()
             content = resp.json()["message"]["content"]
             return content, f"ollama:{model}"
-    except Exception:
+    except _LLM_ERRORS as exc:
+        logger.warning("Ollama completion unavailable, trying next provider: %s", exc)
         return None, None
 
 
@@ -123,7 +131,8 @@ async def _call_gemini(messages: list[dict[str, str]], json_mode: bool = False) 
             resp.raise_for_status()
             text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
             return text, f"gemini:{model}"
-    except Exception:
+    except _LLM_ERRORS as exc:
+        logger.warning("Gemini completion unavailable, falling back to deterministic: %s", exc)
         return None, None
 
 
@@ -246,7 +255,8 @@ async def _parse_constraints(
         if not parsed.members:
             parsed.members = fallback.members
         return parsed, provider
-    except Exception:
+    except (json.JSONDecodeError, ValueError, TypeError) as exc:
+        logger.warning("LLM constraint JSON invalid, using deterministic parser: %s", exc)
         return fallback, f"{provider}->deterministic_parse"
 
 
