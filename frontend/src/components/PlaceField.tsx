@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { X } from "lucide-react";
 import { api } from "../lib/api";
 import type { PlaceSuggestion } from "../types/api";
 
@@ -38,28 +39,46 @@ export function PlaceField({ id, label, value, placeholder, onChange, onPick }: 
       <label htmlFor={id} className="mb-1 block text-sm font-medium" style={{ color: "var(--ua-ink-muted)" }}>
         {label}
       </label>
-      <input
-        id={id}
-        type="text"
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded={isExpanded}
-        aria-controls={isExpanded ? listId : undefined}
-        value={value}
-        onChange={(e) => {
-          onChange(e.target.value);
-          setOpen(true);
-        }}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 180)}
-        placeholder={placeholder}
-        className="min-h-[48px] w-full rounded-xl border px-3.5 text-base"
-        style={{
-          borderColor: "var(--ua-border-strong)",
-          backgroundColor: "var(--ua-surface-raised)",
-          color: "var(--ua-ink)",
-        }}
-      />
+      <div className="relative">
+        <input
+          id={id}
+          type="text"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={isExpanded}
+          aria-controls={isExpanded ? listId : undefined}
+          value={value}
+          onChange={(e) => {
+            onChange(e.target.value);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setTimeout(() => setOpen(false), 180)}
+          placeholder={placeholder}
+          className="min-h-[48px] w-full rounded-xl border pl-3.5 pr-10 text-base"
+          style={{
+            borderColor: "var(--ua-border-strong)",
+            backgroundColor: "var(--ua-surface-raised)",
+            color: "var(--ua-ink)",
+          }}
+        />
+        {value && (
+          <button
+            type="button"
+            aria-label={`Clear ${label}`}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              onChange("");
+              setItems([]);
+              setOpen(false);
+            }}
+            className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg opacity-70 hover:opacity-100"
+            style={{ color: "var(--ua-ink-muted)" }}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        )}
+      </div>
       {isExpanded && (
         <ul
           id={listId}

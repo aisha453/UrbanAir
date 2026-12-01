@@ -98,7 +98,7 @@ async def _pick_ollama_model(client: httpx.AsyncClient, base_url: str) -> str | 
 async def _call_ollama(messages: list[dict[str, str]], json_mode: bool = False) -> tuple[str | None, str | None]:
     base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
     try:
-        async with httpx.AsyncClient(timeout=20.0) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=1.5)) as client:
             model = await _pick_ollama_model(client, base_url)
             if not model:
                 return None, None
@@ -270,7 +270,12 @@ async def _parse_constraints(
 
     try:
         parsed = ParsedConstraints.model_validate(json.loads(raw))
-        if req.city:
+        prompt_city = _extract_city(req.prompt.lower(), None, None)
+        if req.city and req.city.strip().lower() != "delhi":
+            parsed.city = req.city
+        elif prompt_city != "Delhi":
+            parsed.city = prompt_city
+        elif req.city:
             parsed.city = req.city
         elif parsed.city.strip().lower() in ("", "unknown", "n/a", "none", "null"):
             parsed.city = fallback.city
@@ -305,10 +310,10 @@ async def choreograph_commute(
         lat, lon, city_label = await geocode_city_or_place(constraints.city)
 
     if req.origin and req.destination:
-        o_lat, o_lon, _ = await geocode_city_or_place(req.origin)
-        d_lat, d_lon, _ = await geocode_city_or_place(req.destination)
+        o_lat, o_lon, _ = await geocode_city_or_place(req.origin, bias_city=constraints.city)
+        d_lat, d_lon, _ = await geocode_city_or_place(req.destination, bias_city=constraints.city)
         route = await estimate_route((o_lat, o_lon), (d_lat, d_lon))
-        constraints.first_leg_km = route.distance_km
+        constraints.first_leg_km = min(3000.0, max(0.2, route.distance_km))
 
     hourly_curve = await fetch_hourly_air_and_blh(lat, lon)
     cards = build_routine_cards(constraints, hourly_curve)

@@ -18,13 +18,41 @@ CITY_COORDS: dict[str, tuple[float, float]] = {
     "gurugram": (28.4595, 77.0266),
     "noida": (28.5355, 77.3910),
     "mumbai": (19.0760, 72.8777),
+    "navi mumbai": (19.0330, 73.0297),
+    "thane": (19.2183, 72.9781),
+    "pune": (18.5204, 73.8567),
     "bengaluru": (12.9716, 77.5946),
     "bangalore": (12.9716, 77.5946),
     "kolkata": (22.5726, 88.3639),
+    "howrah": (22.5958, 88.2636),
     "hyderabad": (17.3850, 78.4867),
     "chennai": (13.0827, 80.2707),
     "bhubaneswar": (20.2961, 85.8245),
+    "ahmedabad": (23.0225, 72.5714),
+    "jaipur": (26.9124, 75.7873),
+    "lucknow": (26.8467, 80.9462),
+    "patna": (25.5941, 85.1376),
+    "chandigarh": (30.7333, 76.7794),
+    "kochi": (9.9312, 76.2673),
+    "indore": (22.7196, 75.8577),
+    "bhopal": (23.2599, 77.4126),
+    "nagpur": (21.1458, 79.0882),
+    "guwahati": (26.1445, 91.7362),
+    "surat": (21.1702, 72.8311),
 }
+
+
+def match_city_fallback(query: str) -> tuple[float, float, str]:
+    """Match an exact or embedded known city name before defaulting to Delhi."""
+    cleaned = query.strip()
+    lowered = cleaned.lower()
+    if lowered in CITY_COORDS:
+        lat, lon = CITY_COORDS[lowered]
+        return lat, lon, cleaned.title()
+    for city_name, coords in CITY_COORDS.items():
+        if city_name in lowered:
+            return coords[0], coords[1], cleaned or city_name.title()
+    return (*CITY_COORDS["delhi"], cleaned or "Delhi")
 
 
 @dataclass(frozen=True)
@@ -161,6 +189,26 @@ def parse_photon_suggestions(features: list[dict], cleaned: str) -> list[PlaceSu
                 address=addr,
                 lat=float(lat),
                 lon=float(lon),
+            )
+        )
+    return out
+
+
+def parse_nominatim_suggestions(items: list[dict], cleaned: str) -> list[PlaceSuggestion]:
+    """Parse OpenStreetMap Nominatim search results into normalized place suggestions."""
+    out: list[PlaceSuggestion] = []
+    for idx, item in enumerate(items):
+        if "lat" not in item or "lon" not in item:
+            continue
+        display = str(item.get("display_name") or cleaned)
+        short_label = str(item.get("name") or display.split(",")[0]).strip() or cleaned
+        out.append(
+            PlaceSuggestion(
+                id=f"nom-{idx}",
+                label=short_label,
+                address=display,
+                lat=float(item["lat"]),
+                lon=float(item["lon"]),
             )
         )
     return out

@@ -109,8 +109,8 @@ class ChoreographRequest(BaseModel):
 
 class ParsedConstraints(BaseModel):
     city: str = "Delhi"
-    first_leg_km: float = Field(default=5.0, gt=0.1, le=100)
-    second_leg_km: float = Field(default=8.0, ge=0, le=100)
+    first_leg_km: float = Field(default=5.0, gt=0.1, le=3000)
+    second_leg_km: float = Field(default=8.0, ge=0, le=3000)
     departure_hour: int = Field(default=8, ge=0, le=23)
     departure_minute: int = Field(default=15, ge=0, le=59)
     flexible_second_leg: bool = True
@@ -172,10 +172,10 @@ class CommitTripRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     routine_id: Literal["baseline", "low_dose_swap", "low_emission_swap"]
-    title: str = Field(min_length=1, max_length=120)
-    baseline_dose_ug: float = Field(ge=0, le=100000)
-    chosen_dose_ug: float = Field(ge=0, le=100000)
-    co2_avoided_g: float = Field(ge=0, le=1000000)
+    title: str = Field(min_length=1, max_length=200)
+    baseline_dose_ug: float = Field(ge=0, le=500000)
+    chosen_dose_ug: float = Field(ge=0, le=500000)
+    co2_avoided_g: float = Field(ge=0, le=2000000)
     pm25_avoided_g: float = Field(ge=0, le=10000)
 
     @field_validator("title")

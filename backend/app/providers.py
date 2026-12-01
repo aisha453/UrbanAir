@@ -19,6 +19,8 @@ from .provider_parsers import (
     build_offline_route_fallback,
     dedupe_grid_key,
     haversine_km,
+    match_city_fallback,
+    parse_nominatim_suggestions,
     parse_osrm_routes,
     parse_photon_suggestions,
     parse_tomtom_routes,
@@ -50,6 +52,7 @@ logger = logging.getLogger("urbanair.providers")
 OPEN_METEO_AQ_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
 OPEN_METEO_WX_URL = "https://api.open-meteo.com/v1/forecast"
 PHOTON_URL = "https://photon.komoot.io/api/"
+NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 OSRM_URL = "https://router.project-osrm.org/route/v1"
 TOMTOM_SEARCH_URL = "https://api.tomtom.com/search/2/search"
 TOMTOM_GEOCODE_URL = "https://api.tomtom.com/search/2/geocode"
@@ -65,31 +68,49 @@ class AirSensorVerifier(Protocol):
         """Return station verification measurements near (lat, lon), or None when unavailable."""
 
 
-async def geocode_city_or_place(query: str) -> tuple[float, float, str]:
-    """Resolve a city or landmark name to (lat, lon, display_label) via Photon with static fallback."""
+async def geocode_city_or_place(query: str, bias_city: str | None = None) -> tuple[float, float, str]:
+    """Resolve a city or landmark name via Photon + Nominatim with city-aware static fallback."""
     cleaned = query.strip()
     if cleaned.lower() in CITY_COORDS:
         lat, lon = CITY_COORDS[cleaned.lower()]
         return lat, lon, cleaned.title()
 
+    search_query = cleaned
+    if bias_city and bias_city.strip() and bias_city.strip().lower() not in cleaned.lower():
+        search_query = f"{cleaned}, {bias_city.strip()}"
+
     try:
-        async with httpx.AsyncClient(timeout=6.0, headers=_HTTP_HEADERS) as client:
-            resp = await client.get(PHOTON_URL, params={"q": cleaned, "limit": 1})
+        async with httpx.AsyncClient(timeout=4.5, headers=_HTTP_HEADERS) as client:
+            resp = await client.get(PHOTON_URL, params={"q": search_query, "limit": 1})
             resp.raise_for_status()
             features = resp.json().get("features") or []
             if features:
                 lon, lat = features[0]["geometry"]["coordinates"]
-                props = features[0].get("properties", {})
-                label = props.get("city") or props.get("name") or cleaned
+                props = features[0].get("properties") or {}
+                label = props.get("name") or props.get("city") or cleaned
                 return float(lat), float(lon), str(label)
     except _NETWORK_ERRORS as exc:
-        logger.warning("Photon geocoding fallback for %r: %s", cleaned, exc)
+        logger.warning("Photon geocoding fallback for %r: %s", search_query, exc)
 
-    return (*CITY_COORDS["delhi"], cleaned or "Delhi")
+    try:
+        async with httpx.AsyncClient(timeout=4.5, headers=_HTTP_HEADERS) as client:
+            resp = await client.get(
+                NOMINATIM_URL,
+                params={"q": search_query, "format": "jsonv2", "limit": 1},
+            )
+            resp.raise_for_status()
+            items = resp.json() or []
+            parsed = parse_nominatim_suggestions(items, cleaned)
+            if parsed:
+                return parsed[0].lat, parsed[0].lon, parsed[0].label
+    except _NETWORK_ERRORS as exc:
+        logger.warning("Nominatim geocoding fallback for %r: %s", search_query, exc)
+
+    return match_city_fallback(search_query)
 
 
 async def autocomplete_places(query: str) -> list[PlaceSuggestion]:
-    """TomTom Fuzzy Search typeahead with Photon fallback when TOMTOM_API_KEY is absent."""
+    """TomTom Fuzzy Search typeahead with Photon + Nominatim fallbacks."""
     cleaned = query.strip()
     if len(cleaned) < 2:
         return []
@@ -98,7 +119,7 @@ async def autocomplete_places(query: str) -> list[PlaceSuggestion]:
     if tomtom_key:
         url = f"{TOMTOM_SEARCH_URL}/{quote(cleaned, safe='')}.json"
         try:
-            async with httpx.AsyncClient(timeout=6.0) as client:
+            async with httpx.AsyncClient(timeout=5.0) as client:
                 resp = await client.get(url, params={"key": tomtom_key, "typeahead": "true", "limit": 5})
                 resp.raise_for_status()
                 suggestions = parse_tomtom_suggestions(resp.json().get("results") or [], cleaned)
@@ -108,7 +129,7 @@ async def autocomplete_places(query: str) -> list[PlaceSuggestion]:
             logger.warning("TomTom autocomplete fallback for %r: %s", cleaned, exc)
 
     try:
-        async with httpx.AsyncClient(timeout=6.0, headers=_HTTP_HEADERS) as client:
+        async with httpx.AsyncClient(timeout=4.5, headers=_HTTP_HEADERS) as client:
             resp = await client.get(PHOTON_URL, params={"q": cleaned, "limit": 5})
             resp.raise_for_status()
             out = parse_photon_suggestions(resp.json().get("features") or [], cleaned)
@@ -116,6 +137,19 @@ async def autocomplete_places(query: str) -> list[PlaceSuggestion]:
                 return out
     except _NETWORK_ERRORS as exc:
         logger.warning("Photon autocomplete fallback for %r: %s", cleaned, exc)
+
+    try:
+        async with httpx.AsyncClient(timeout=4.5, headers=_HTTP_HEADERS) as client:
+            resp = await client.get(
+                NOMINATIM_URL,
+                params={"q": cleaned, "format": "jsonv2", "limit": 5},
+            )
+            resp.raise_for_status()
+            out = parse_nominatim_suggestions(resp.json() or [], cleaned)
+            if out:
+                return out
+    except _NETWORK_ERRORS as exc:
+        logger.warning("Nominatim autocomplete fallback for %r: %s", cleaned, exc)
 
     lat, lon, label = await geocode_city_or_place(cleaned)
     return [PlaceSuggestion(id="city-0", label=label, address=label, lat=lat, lon=lon)]

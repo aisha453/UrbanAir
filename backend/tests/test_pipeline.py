@@ -233,3 +233,60 @@ def test_provider_parsers_handle_suggestions_and_osrm_steps() -> None:
     assert len(routes) == 1
     assert routes[0].instructions[0].message == "Turn left onto Janpath"
 
+
+def test_city_aware_fallback_and_nominatim_parsing(monkeypatch) -> None:
+    import asyncio
+
+    import httpx
+
+    from app.choreograph import choreograph_commute
+    from app.provider_parsers import match_city_fallback, parse_nominatim_suggestions
+    from app.schemas import ChoreographRequest
+
+    lat_k, lon_k, lbl_k = match_city_fallback("Salt Lake, Kolkata")
+    assert round(lat_k, 2) == 22.57 and round(lon_k, 2) == 88.36 and "Kolkata" in lbl_k
+
+    lat_m, lon_m, _ = match_city_fallback("Bandra, Mumbai")
+    assert round(lat_m, 2) == 19.08 and round(lon_m, 2) == 72.88
+
+    nom = parse_nominatim_suggestions(
+        [{"lat": "22.5731", "lon": "88.4030", "name": "Salt Lake", "display_name": "Salt Lake, Kolkata, India"}],
+        "Salt Lake",
+    )
+    assert len(nom) == 1 and nom[0].label == "Salt Lake"
+
+    seen_queries: list[str] = []
+
+    async def fake_geo(q: str, bias_city: str | None = None):
+        seen_queries.append(f"{q}|{bias_city}")
+        return (22.57, 88.36, q)
+
+    monkeypatch.setattr("app.choreograph.geocode_city_or_place", fake_geo)
+    monkeypatch.setattr("app.choreograph.fetch_hourly_air_and_blh", lambda lat, lon: asyncio.sleep(0, result=providers._synthetic_hourly_fallback()))
+
+    class _NoNet:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, **kwargs):
+            raise httpx.ConnectError("offline")
+
+    monkeypatch.setattr(providers.httpx, "AsyncClient", _NoNet)
+    res = asyncio.run(
+        choreograph_commute(
+            ChoreographRequest(
+                prompt="School drop 8:15 AM, then office 9:30 AM. Have a car.",
+                city="Kolkata",
+                origin="Salt Lake",
+                destination="Park Street",
+            )
+        )
+    )
+    assert res.city == "Salt Lake" or "Kolkata" in "|".join(seen_queries)
+    assert "Salt Lake|Kolkata" in seen_queries
+    assert "Park Street|Kolkata" in seen_queries
+
+

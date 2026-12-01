@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { BudgetSummary } from "../components/BudgetSummary";
 import { ConversationalCheckbox } from "../components/ConversationalCheckbox";
 import { InversionStrip } from "../components/InversionStrip";
+import { PlaceField } from "../components/PlaceField";
 import { RouteOptionCard } from "../components/RouteOptionCard";
 import { RoutineCards } from "../components/RoutineCards";
 import type { CandidateRoute, HourlyPoint, RoutineCard } from "../types/api";
@@ -239,6 +240,26 @@ describe("RoutineCards and InversionStrip", () => {
     render(<InversionStrip curve={curve} departureHour={8} />);
     expect(screen.getByText("Your time")).toBeInTheDocument();
     expect(screen.getByText("08:00")).toBeInTheDocument();
+  });
+});
+
+describe("PlaceField", () => {
+  it("renders a clear button when text is present and clears value on click", () => {
+    const onChange = vi.fn();
+    render(
+      <PlaceField
+        id="opt-origin"
+        label="Starting from"
+        value="Howrah Junction, Kolkata"
+        placeholder="Enter starting address"
+        onChange={onChange}
+        onPick={vi.fn()}
+      />
+    );
+
+    const clearBtn = screen.getByRole("button", { name: /Clear Starting from/i });
+    fireEvent.mouseDown(clearBtn);
+    expect(onChange).toHaveBeenCalledWith("");
   });
 });
 

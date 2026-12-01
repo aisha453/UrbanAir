@@ -26,6 +26,13 @@ const TRAVEL_MODES = [
   ["bicycle", "Cycle", Bike],
 ] as const;
 
+const CITY_PRESETS = [
+  { label: "Delhi", origin: "Connaught Place, Delhi", dest: "Noida Sector 18" },
+  { label: "Kolkata", origin: "Howrah Junction, Kolkata", dest: "Salt Lake, Kolkata" },
+  { label: "Mumbai", origin: "Bandra, Mumbai", dest: "Andheri, Mumbai" },
+  { label: "Bengaluru", origin: "Indiranagar, Bengaluru", dest: "Koramangala, Bengaluru" },
+] as const;
+
 export function RouteOptimizerView({ theme, household, onCommitted }: Props) {
   const [originText, setOriginText] = useState("Connaught Place, Delhi");
   const [destText, setDestText] = useState("Noida Sector 18");
@@ -110,7 +117,7 @@ export function RouteOptimizerView({ theme, household, onCommitted }: Props) {
     try {
       await api.commitTrip({
         routine_id: route.is_optimal ? "low_dose_swap" : "baseline",
-        title: `${result.origin.label} → ${result.destination.label} (${route.label})`,
+        title: `${result.origin.label} → ${result.destination.label} (${route.label})`.slice(0, 195),
         baseline_dose_ug: worstDose,
         chosen_dose_ug: route.inhaled_dose_ug,
         co2_avoided_g: travelMode === "car" ? 0 : Math.round(route.distance_km * 140),
@@ -144,6 +151,27 @@ export function RouteOptimizerView({ theme, household, onCommitted }: Props) {
               <RotateCcw size={14} aria-hidden="true" />
               <span>Demo Route</span>
             </button>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <span className="text-xs font-medium" style={{ color: "var(--ua-ink-muted)" }}>
+              Quick city:
+            </span>
+            {CITY_PRESETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => {
+                  setOriginText(preset.origin);
+                  setDestText(preset.dest);
+                  setOriginPicked(null);
+                  setDestPicked(null);
+                }}
+                className="ua-btn-secondary rounded-lg px-2.5 py-1 text-xs font-medium"
+              >
+                {preset.label}
+              </button>
+            ))}
           </div>
 
           <div className="mt-4 space-y-3">
